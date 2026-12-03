@@ -23,7 +23,7 @@ use windows::Win32::Media::Audio::{
 };
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
-use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
+use windows::Win32::System::Threading::{CreateEventW, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
 use windows::Win32::System::Variant::VT_BLOB;
 use windows::core::{Interface, PCWSTR, implement};
 
@@ -31,7 +31,7 @@ use crate::encoder::{CHANNELS, FRAME_BYTES, RATE};
 use crate::mixer;
 
 /// How much captured sound may wait unread before the oldest is dropped.
-const MAX_BACKLOG_FRAMES: usize = RATE as usize * 3;
+const MAX_BACKLOG_FRAMES: usize = RATE as usize;
 
 /// One running capture and what it has heard.
 pub struct Source {
@@ -120,6 +120,7 @@ enum Target {
 }
 
 struct Stream {
+    watch: Option<HANDLE>,
     client: IAudioClient,
     capture: IAudioCaptureClient,
     event: HANDLE,
@@ -172,7 +173,7 @@ impl IActivateAudioInterfaceCompletionHandler_Impl for Handler_Impl {
 
 fn activate_process_loopback(pid: u32) -> Result<IAudioClient, String> {
     // Kept alive to the end of this function, after the callback ran.
-    let mut params = AUDIOCLIENT_ACTIVATION_PARAMS {
+    let mut params = Box::new(AUDIOCLIENT_ACTIVATION_PARAMS {
         ActivationType: AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
         Anonymous: AUDIOCLIENT_ACTIVATION_PARAMS_0 {
             ProcessLoopbackParams: AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS {
@@ -180,13 +181,15 @@ fn activate_process_loopback(pid: u32) -> Result<IAudioClient, String> {
                 ProcessLoopbackMode: PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE,
             },
         },
-    };
-    let mut variant = PROPVARIANT::default();
+    });
+    // The blob only borrows `params`; the variant must never be cleared
+    // (that would free memory it does not own), hence ManuallyDrop.
+    let mut variant = std::mem::ManuallyDrop::new(PROPVARIANT::default());
     unsafe {
         let inner = &mut *variant.Anonymous.Anonymous;
         inner.vt = VT_BLOB;
         inner.Anonymous.blob.cbSize = std::mem::size_of::<AUDIOCLIENT_ACTIVATION_PARAMS>() as u32;
-        inner.Anonymous.blob.pBlobData = &mut params as *mut _ as *mut u8;
+        inner.Anonymous.blob.pBlobData = &mut *params as *mut AUDIOCLIENT_ACTIVATION_PARAMS as *mut u8;
     }
     let (tx, rx) = mpsc::channel();
     let handler: IActivateAudioInterfaceCompletionHandler = Handler { tx }.into();
@@ -194,15 +197,19 @@ fn activate_process_loopback(pid: u32) -> Result<IAudioClient, String> {
         ActivateAudioInterfaceAsync(
             VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
             &IAudioClient::IID,
-            Some(&variant),
+            Some(&*variant),
             &handler,
         )
         .map_err(text)?
     };
     // The variant points at `params`; keep both alive until the callback ran.
-    let result = rx.recv_timeout(Duration::from_secs(8)).map_err(|_| "Windows did not answer in time.".to_owned())?;
-    // The variant only borrows `params` and owns nothing: never clear it.
-    std::mem::forget(variant);
+    let Ok(result) = rx.recv_timeout(Duration::from_secs(8)) else {
+        // The callback may still run later and read `params` and the handler.
+        std::mem::forget(params);
+        std::mem::forget(handler);
+        return Err("Windows did not answer in time.".to_owned());
+    };
+    drop(params);
     result.map(|c| c.0)
 }
 
@@ -210,9 +217,14 @@ fn open(target: Target) -> Result<Stream, String> {
     unsafe {
         let fmt = format();
         let (client, flags) = match target {
+            // Process loopback has no mix format: we name ours and let the
+            // engine convert and resample to it.
             Target::Process(pid) => (
                 activate_process_loopback(pid)?,
-                AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
+                AUDCLNT_STREAMFLAGS_LOOPBACK
+                    | AUDCLNT_STREAMFLAGS_EVENTCALLBACK
+                    | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
+                    | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
             ),
             Target::Microphone => {
                 let enumerator: IMMDeviceEnumerator =
@@ -227,7 +239,11 @@ fn open(target: Target) -> Result<Stream, String> {
                 )
             }
         };
-        let init = |flags| client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 2_000_000, 0, &fmt, None);
+        let watch = match target {
+            Target::Process(pid) => OpenProcess(PROCESS_SYNCHRONIZE, false, pid).ok(),
+            Target::Microphone => None,
+        };
+        let init = |flags| client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 0, 0, &fmt, None);
         if init(flags).is_err() {
             // Some drivers only take the format with conversion switched on.
             let alt = flags | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
@@ -237,7 +253,7 @@ fn open(target: Target) -> Result<Stream, String> {
         client.SetEventHandle(event).map_err(text)?;
         let capture: IAudioCaptureClient = client.GetService().map_err(text)?;
         client.Start().map_err(text)?;
-        Ok(Stream { client, capture, event })
+        Ok(Stream { watch, client, capture, event })
     }
 }
 
@@ -246,6 +262,12 @@ fn capture_loop(stream: Stream, queue: &Mutex<VecDeque<i16>>, peak: &AtomicU32, 
         while !stop.load(Ordering::Relaxed) {
             let waited = WaitForSingleObject(stream.event, 50);
             if waited != WAIT_OBJECT_0 && waited.0 != 0x102 {
+                break;
+            }
+            // The app closed: nothing more will ever arrive.
+            if let Some(h) = stream.watch
+                && WaitForSingleObject(h, 0) == WAIT_OBJECT_0
+            {
                 break;
             }
             loop {
@@ -279,6 +301,9 @@ fn capture_loop(stream: Stream, queue: &Mutex<VecDeque<i16>>, peak: &AtomicU32, 
         }
         let _ = stream.client.Stop();
         let _ = CloseHandle(stream.event);
+        if let Some(h) = stream.watch {
+            let _ = CloseHandle(h);
+        }
     }
 }
 

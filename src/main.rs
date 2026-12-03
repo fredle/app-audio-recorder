@@ -9,6 +9,7 @@
 
 mod app;
 mod apps;
+mod cli;
 mod encoder;
 mod feedback;
 mod files;

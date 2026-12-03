@@ -15,7 +15,7 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::Media::Audio::{
     AudioSessionStateActive, Endpoints::IAudioMeterInformation, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator,
-    MMDeviceEnumerator, eConsole, eRender,
+    MMDeviceEnumerator, DEVICE_STATE_ACTIVE, eRender,
 };
 use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_NORMAL;
 use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
@@ -298,24 +298,28 @@ fn run(shared: Arc<Mutex<Shared>>, stop: Arc<AtomicBool>, ctx: eframe::egui::Con
     }
 }
 
-/// (pid, peak, playing) for each audio session on the default output.
+/// (pid, peak, playing) for each audio session on every active output device
+/// (apps may play to a device other than the default).
 fn read_sessions() -> Option<Vec<(u32, f32, bool)>> {
     unsafe {
         let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
-        let device = enumerator.GetDefaultAudioEndpoint(eRender, eConsole).ok()?;
-        let manager: IAudioSessionManager2 = device.Activate(CLSCTX_ALL, None).ok()?;
-        let list = manager.GetSessionEnumerator().ok()?;
+        let devices = enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE).ok()?;
         let mut out = Vec::new();
-        for i in 0..list.GetCount().ok()? {
-            let Ok(control) = list.GetSession(i) else { continue };
-            let Ok(control2) = control.cast::<IAudioSessionControl2>() else { continue };
-            if control2.IsSystemSoundsSession().0 == 0 {
-                continue;
+        for d in 0..devices.GetCount().ok()? {
+            let Ok(device) = devices.Item(d) else { continue };
+            let Ok(manager) = device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else { continue };
+            let Ok(list) = manager.GetSessionEnumerator() else { continue };
+            for i in 0..list.GetCount().unwrap_or(0) {
+                let Ok(control) = list.GetSession(i) else { continue };
+                let Ok(control2) = control.cast::<IAudioSessionControl2>() else { continue };
+                if control2.IsSystemSoundsSession().0 == 0 {
+                    continue;
+                }
+                let Ok(pid) = control2.GetProcessId() else { continue };
+                let level = control.cast::<IAudioMeterInformation>().and_then(|m| m.GetPeakValue()).unwrap_or(0.0);
+                let playing = control.GetState().map(|s| s == AudioSessionStateActive).unwrap_or(false);
+                out.push((pid, level, playing));
             }
-            let Ok(pid) = control2.GetProcessId() else { continue };
-            let level = control.cast::<IAudioMeterInformation>().and_then(|m| m.GetPeakValue()).unwrap_or(0.0);
-            let playing = control.GetState().map(|s| s == AudioSessionStateActive).unwrap_or(false);
-            out.push((pid, level, playing));
         }
         Some(out)
     }

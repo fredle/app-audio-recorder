@@ -61,6 +61,7 @@ pub fn resolve(spec: &Spec, listed: &[AppEntry]) -> Option<Plan> {
         auto_stop: spec.auto_stop,
         limit: spec.limit,
         skip_silence: spec.skip_silence,
+        path: None,
     })
 }
 

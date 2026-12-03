@@ -30,6 +30,8 @@ pub struct Plan {
     pub auto_stop: Option<u64>,
     pub limit: Option<u64>,
     pub skip_silence: bool,
+    /// Exact output file (test mode); otherwise a name is made in `folder`.
+    pub path: Option<PathBuf>,
 }
 
 /// Where the session is, as the window and tray show it.
@@ -237,9 +239,26 @@ fn run(live: &Live, plan: Plan, rx: Receiver<Command>) -> Outcome {
         return Outcome::Failed(Failure::Start("Nothing to record.".to_owned()));
     }
     let _ = std::fs::create_dir_all(&plan.folder);
-    let path = files::unique_path(&plan.folder, &file_stem(&plan, files::now()), plan.format.extension());
-    let mut output = match Output::create(&path, plan.format) {
+    let mut format = plan.format;
+    let mut path = plan
+        .path
+        .clone()
+        .unwrap_or_else(|| files::unique_path(&plan.folder, &file_stem(&plan, files::now()), format.extension()));
+    let mut output = match Output::create(&path, format) {
         Ok(o) => o,
+        Err(_) if matches!(format, Format::Mp3 { .. }) => {
+            // No MP3 encoder (N editions without the Media Feature Pack): keep the recording as WAV.
+            let _ = std::fs::remove_file(&path);
+            format = Format::Wav;
+            path = match &plan.path {
+                Some(p) => p.with_extension("wav"),
+                None => files::unique_path(&plan.folder, &file_stem(&plan, files::now()), "wav"),
+            };
+            match Output::create(&path, format) {
+                Ok(o) => o,
+                Err(e) => return Outcome::Failed(Failure::Start(e)),
+            }
+        }
         Err(e) => return Outcome::Failed(Failure::Start(e)),
     };
 
@@ -383,6 +402,7 @@ mod tests {
             auto_stop: None,
             limit: None,
             skip_silence: false,
+            path: None,
         }
     }
 

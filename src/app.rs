@@ -49,6 +49,9 @@ fn window_icon() -> egui::IconData {
 }
 
 pub fn run(args: Vec<String>) -> eframe::Result<()> {
+    if let Some(code) = crate::cli::maybe_run(&args) {
+        std::process::exit(code);
+    }
     let viewport = egui::ViewportBuilder::default()
         .with_title(tray::WINDOW_TITLE)
         .with_inner_size([WIDTH, HEIGHT])
