@@ -1,0 +1,9 @@
+{
+  "accent": "#C2410C",
+  "scenes": [
+    { "name": "1-ready", "title": "Record one app only", "body": "Tick the app and its sound is all you get. No notifications, no music from elsewhere." },
+    { "name": "2-recording", "title": "Mix apps and your voice", "body": "Record a call with the app and the microphone in one file, with a live level for each." },
+    { "name": "3-saved", "title": "Saved as MP3 or WAV", "body": "Named from the app and the time, and never over an existing file." },
+    { "name": "4-recordings", "title": "Your recordings, in one list", "body": "Play, find, rename or move to the Recycle Bin without leaving the app." }
+  ]
+}

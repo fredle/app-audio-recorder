@@ -8,11 +8,21 @@
 #![windows_subsystem = "windows"]
 
 mod app;
+mod apps;
+mod encoder;
 mod feedback;
+mod files;
+mod hub;
+mod i18n;
+mod license;
+mod mixer;
+mod recorder;
 mod settings;
 mod shots;
 mod theme;
+mod tray;
 mod update;
+mod wasapi;
 
 fn main() {
     // First thing, always: Velopack may need to run an install/uninstall/

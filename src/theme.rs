@@ -87,19 +87,19 @@ const fn hex(rgb: u32) -> Color32 {
 }
 
 const LIGHT: Palette = Palette {
-    bg: hex(0xF5F6F8),
+    bg: hex(0xF7F5F2),
     surface: hex(0xFFFFFF),
-    hover: hex(0xF3F6FB),
-    border: hex(0xE2E5EB),
-    text: hex(0x1A1C22),
-    muted: hex(0x5F6471),
-    accent: hex(0x2563EB),
-    accent_text: hex(0x1D4FC4),
+    hover: hex(0xFBF6F1),
+    border: hex(0xE6E1DA),
+    text: hex(0x1D1B19),
+    muted: hex(0x625C55),
+    accent: hex(0xC2410C),
+    accent_text: hex(0x9A3412),
     on_accent: hex(0xFFFFFF),
-    accent_soft: hex(0xE8EFFD),
+    accent_soft: hex(0xFFEDE0),
     control: hex(0xFFFFFF),
-    control_hover: hex(0xEFF1F5),
-    track: hex(0xE9EBF0),
+    control_hover: hex(0xF3EEE8),
+    track: hex(0xEDE8E1),
     success: hex(0x17794A),
     success_soft: hex(0xE5F4EC),
     warn: hex(0x8F5600),
@@ -109,19 +109,19 @@ const LIGHT: Palette = Palette {
 };
 
 const DARK: Palette = Palette {
-    bg: hex(0x121318),
-    surface: hex(0x1B1D24),
-    hover: hex(0x22252E),
-    border: hex(0x2C2F3A),
-    text: hex(0xEAECF1),
-    muted: hex(0x989DAB),
-    accent: hex(0x6E9BFF),
-    accent_text: hex(0x9DBBFF),
-    on_accent: hex(0x10131A),
-    accent_soft: hex(0x1F2B47),
-    control: hex(0x23262F),
-    control_hover: hex(0x2C303B),
-    track: hex(0x2E313C),
+    bg: hex(0x151311),
+    surface: hex(0x1F1C19),
+    hover: hex(0x27231F),
+    border: hex(0x332E29),
+    text: hex(0xF1EDE8),
+    muted: hex(0xA39A90),
+    accent: hex(0xF98A4B),
+    accent_text: hex(0xFDB68A),
+    on_accent: hex(0x1F1005),
+    accent_soft: hex(0x3A2315),
+    control: hex(0x28241F),
+    control_hover: hex(0x332E29),
+    track: hex(0x38322C),
     success: hex(0x5CCB8F),
     success_soft: hex(0x1B3328),
     warn: hex(0xE5AE55),
@@ -213,20 +213,26 @@ pub fn apply(ctx: &egui::Context) {
     });
 }
 
-/// Uses Windows' Segoe UI for the interface, so the app looks at home, with
-/// Windows' East Asian fonts behind it so file names in any script show.
-/// egui's built-in fonts stay as the last fallback.
-pub fn install_fonts(ctx: &egui::Context) {
+/// Uses Windows' Segoe UI for the interface, so the app looks at home, and
+/// adds Windows' East Asian fonts for the display language and Windows'
+/// language (so file names in the user's script show too). egui's built-in
+/// fonts stay as the fallback and supply the symbols.
+pub fn install_fonts(ctx: &egui::Context, languages: &[crate::i18n::Lang]) {
     let fonts_dir = PathBuf::from(std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into()))
         .join("Fonts");
     let mut fonts = egui::FontDefinitions::default();
-    let add = |fonts: &mut egui::FontDefinitions, file: &str| -> bool {
+    let add = |fonts: &mut egui::FontDefinitions, file: &str, shift: f32| -> bool {
+        if fonts.font_data.contains_key(file) {
+            return true;
+        }
         let Ok(bytes) = std::fs::read(fonts_dir.join(file)) else {
             return false;
         };
-        fonts
-            .font_data
-            .insert(file.to_owned(), Arc::new(egui::FontData::from_owned(bytes)));
+        let data = egui::FontData::from_owned(bytes).tweak(egui::FontTweak {
+            y_offset_factor: shift,
+            ..Default::default()
+        });
+        fonts.font_data.insert(file.to_owned(), Arc::new(data));
         true
     };
 
@@ -235,17 +241,23 @@ pub fn install_fonts(ctx: &egui::Context) {
         .get(&FontFamily::Proportional)
         .cloned()
         .unwrap_or_default();
-    if add(&mut fonts, "segoeui.ttf") {
+    if add(&mut fonts, "segoeui.ttf", 0.0) {
         regular.insert(0, "segoeui.ttf".to_owned());
     }
     let mut strong = regular.clone();
-    if add(&mut fonts, "seguisb.ttf") {
+    if add(&mut fonts, "seguisb.ttf", 0.0) {
         strong.insert(0, "seguisb.ttf".to_owned());
     }
-    for file in ["YuGothR.ttc", "msyh.ttc", "malgun.ttf"] {
-        if add(&mut fonts, file) {
-            regular.push(file.to_owned());
-            strong.push(file.to_owned());
+    for lang in languages {
+        // The shift puts mixed text ("3分", "Chrome") on one baseline: some of
+        // these fonts sit higher on the line than the Latin font.
+        let found = lang.system_fonts().iter().find(|(file, shift)| add(&mut fonts, file, *shift));
+        if let Some((file, _)) = found {
+            for list in [&mut regular, &mut strong] {
+                if !list.iter().any(|name| name == file) {
+                    list.push((*file).to_owned());
+                }
+            }
         }
     }
     fonts.families.insert(FontFamily::Proportional, regular);
@@ -327,6 +339,13 @@ pub enum Icon {
     Plus,
     Folder,
     Retry,
+    Mic,
+    Pause,
+    Pencil,
+    Trash,
+    ChevronDown,
+    ChevronRight,
+    Check,
 }
 
 pub fn paint_icon(painter: &egui::Painter, centre: Pos2, icon: Icon, color: Color32) {
@@ -375,6 +394,145 @@ pub fn paint_icon(painter: &egui::Painter, centre: Pos2, icon: Icon, color: Colo
             painter.line_segment([end, end + vec2(-0.5, -4.0)], stroke);
             painter.line_segment([end, end + vec2(-4.0, 0.5)], stroke);
         }
+        Icon::Mic => {
+            let capsule = Rect::from_center_size(c + vec2(0.0, -2.5), vec2(6.0, 10.0));
+            painter.rect_stroke(capsule, 3, stroke, StrokeKind::Middle);
+            let cup: Vec<Pos2> = (0..=12)
+                .map(|i| {
+                    let a = i as f32 / 12.0 * std::f32::consts::PI;
+                    c + vec2(-6.0 * a.cos(), 0.5 + 5.5 * a.sin())
+                })
+                .collect();
+            painter.add(Shape::line(cup, stroke));
+            painter.line_segment([c + vec2(0.0, 6.0), c + vec2(0.0, 8.0)], stroke);
+        }
+        Icon::Pause => {
+            for x in [-3.5, 3.5] {
+                painter.rect_filled(Rect::from_center_size(c + vec2(x, 0.0), vec2(3.4, 11.0)), 1, color);
+            }
+        }
+        Icon::Pencil => {
+            painter.line_segment([c + vec2(-3.5, 3.5), c + vec2(4.0, -4.0)], Stroke::new(3.2, color));
+            painter.line_segment([c + vec2(-6.0, 6.5), c + vec2(-3.0, 6.5)], stroke);
+        }
+        Icon::Trash => {
+            painter.line_segment([c + vec2(-6.0, -3.5), c + vec2(6.0, -3.5)], stroke);
+            painter.add(Shape::line(
+                vec![c + vec2(-2.0, -3.5), c + vec2(-2.0, -6.0), c + vec2(2.0, -6.0), c + vec2(2.0, -3.5)],
+                stroke,
+            ));
+            painter.add(Shape::line(
+                vec![c + vec2(-4.5, -3.5), c + vec2(-3.7, 6.0), c + vec2(3.7, 6.0), c + vec2(4.5, -3.5)],
+                stroke,
+            ));
+        }
+        Icon::ChevronDown => {
+            painter.add(Shape::line(vec![c + vec2(-4.5, -2.0), c + vec2(0.0, 2.5), c + vec2(4.5, -2.0)], stroke));
+        }
+        Icon::ChevronRight => {
+            painter.add(Shape::line(vec![c + vec2(-2.0, -4.5), c + vec2(2.5, 0.0), c + vec2(-2.0, 4.5)], stroke));
+        }
+        Icon::Check => {
+            painter.add(Shape::line(
+                vec![c + vec2(-4.5, 0.5), c + vec2(-1.5, 3.5), c + vec2(4.5, -3.5)],
+                Stroke::new(2.0, color),
+            ));
+        }
+    }
+}
+
+/// A row of small bars that fill from the left as `level` (0 to 1) rises:
+/// the accent while it is comfortable, amber near the top, red at the top.
+pub fn level_bars(painter: &egui::Painter, rect: Rect, level: f32, bars: usize, p: Palette) {
+    let gap = 2.0;
+    let width = (rect.width() - gap * (bars as f32 - 1.0)) / bars as f32;
+    let lit = (level.clamp(0.0, 1.0) * bars as f32).ceil() as usize;
+    for i in 0..bars {
+        let x = rect.left() + i as f32 * (width + gap);
+        let bar = Rect::from_min_size(pos2(x, rect.top()), vec2(width, rect.height()));
+        let share = (i + 1) as f32 / bars as f32;
+        let on = if share > 0.92 {
+            p.error
+        } else if share > 0.78 {
+            p.warn
+        } else {
+            p.accent
+        };
+        painter.rect_filled(bar, 2, if i < lit { on } else { p.track });
+    }
+}
+
+/// A thin level track for one row.
+pub fn level_line(painter: &egui::Painter, rect: Rect, level: f32, p: Palette) {
+    painter.rect_filled(rect, rect.height() / 2.0, p.track);
+    let width = (rect.width() * level.clamp(0.0, 1.0)).max(if level > 0.004 { rect.height() } else { 0.0 });
+    if width > 0.5 {
+        let fill = Rect::from_min_size(rect.min, vec2(width.min(rect.width()), rect.height()));
+        painter.rect_filled(fill, rect.height() / 2.0, p.accent);
+    }
+}
+
+/// A round tick box: filled with a tick when on.
+pub fn tick_circle(painter: &egui::Painter, centre: Pos2, on: bool, p: Palette) {
+    if on {
+        painter.circle_filled(centre, 10.0, p.accent);
+        paint_icon(painter, centre, Icon::Check, p.on_accent);
+    } else {
+        painter.circle_stroke(centre, 9.5, Stroke::new(1.5, p.muted));
+    }
+}
+
+/// A small dot that says the state at a glance.
+pub fn status_dot(painter: &egui::Painter, centre: Pos2, color: Color32) {
+    painter.circle_filled(centre, 4.0, color);
+}
+
+/// A text-only button in the accent colour.
+pub fn link_button(ui: &mut egui::Ui, text: &str, p: Palette) -> egui::Response {
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), body(), p.accent_text);
+    let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x, CONTROL_HEIGHT), Sense::click());
+    let color = if response.hovered() { p.accent } else { p.accent_text };
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), body(), color);
+    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, color);
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A heading you click to show or hide more: label and chevron. Returns
+/// whether it was clicked.
+pub fn disclosure(ui: &mut egui::Ui, text: &str, open: bool, p: Palette) -> egui::Response {
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), FontId::new(BODY_SIZE, semibold()), p.text);
+    let size = vec2(galley.size().x + 28.0, CONTROL_HEIGHT);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let icon = if open { Icon::ChevronDown } else { Icon::ChevronRight };
+    paint_icon(ui.painter(), pos2(rect.left() + 8.0, rect.center().y), icon, p.muted);
+    ui.painter()
+        .galley(pos2(rect.left() + 24.0, rect.center().y - galley.size().y / 2.0), galley, p.text);
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// The empty-state motif: a speaker with sound waves, drawn in the accent's
+/// soft and strong tones.
+pub fn speaker_motif(painter: &egui::Painter, centre: Pos2, p: Palette) {
+    painter.circle_filled(centre, 34.0, p.accent_soft);
+    let body = [
+        centre + vec2(-17.0, -6.0),
+        centre + vec2(-9.0, -6.0),
+        centre + vec2(1.0, -15.0),
+        centre + vec2(1.0, 15.0),
+        centre + vec2(-9.0, 6.0),
+        centre + vec2(-17.0, 6.0),
+    ];
+    painter.add(Shape::convex_polygon(body.to_vec(), p.accent, Stroke::NONE));
+    for (r, alpha) in [(9.0f32, 1.0f32), (16.0, 0.55)] {
+        let points: Vec<Pos2> = (0..=10)
+            .map(|i| {
+                let a = -0.9 + i as f32 / 10.0 * 1.8;
+                centre + vec2(3.0 + a.cos() * r, a.sin() * r)
+            })
+            .collect();
+        painter.add(Shape::line(points, Stroke::new(2.4, p.accent.gamma_multiply(alpha))));
     }
 }
 

@@ -12,6 +12,24 @@ serde_json = "1.0.151"
 velopack = "1.2"
 # Already in the build through velopack; used to send in-app feedback.
 ureq = "3"
+# Windows audio capture (WASAPI process loopback), Media Foundation MP3
+# encoding, tray icon, hotkey and Recycle Bin. No native libraries beyond
+# what Windows ships.
+windows = { version = "0.62.2", features = [
+    "Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Gdi",
+    "Win32_Media_Audio", "Win32_Media_Audio_Endpoints","Win32_Media_MediaFoundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com", "Win32_System_Com_StructuredStorage",
+    "Win32_System_Diagnostics_ToolHelp", "Win32_System_LibraryLoader",
+    "Win32_System_Threading", "Win32_System_Variant", "Win32_System_SystemInformation",
+    "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging", "Wdk_System_SystemServices",
+] }
+# The `implement` macro in `windows` expands to paths in this crate.
+windows-core = "0.62"
+# Licence keys are checked offline against an embedded public key.
+base64 = "0.22"
+ed25519-dalek = "2"
 
 [profile.release]
 opt-level = "s"

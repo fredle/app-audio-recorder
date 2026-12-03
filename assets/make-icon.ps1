@@ -14,8 +14,8 @@ Add-Type -AssemblyName System.Drawing
 
 # The tile's gradient, top-left to bottom-right: the app's accent, lighter to
 # deeper. Keep them close in hue; the mark on top is white.
-$TileTop    = [System.Drawing.Color]::FromArgb(255, 74, 134, 255)
-$TileBottom = [System.Drawing.Color]::FromArgb(255, 29, 79, 196)
+$TileTop    = [System.Drawing.Color]::FromArgb(255, 236, 98, 30)
+$TileBottom = [System.Drawing.Color]::FromArgb(255, 214, 80, 18)
 
 function New-RoundRect([single]$x, [single]$y, [single]$w, [single]$h, [single]$r) {
     $p = [System.Drawing.Drawing2D.GraphicsPath]::new()
@@ -34,12 +34,50 @@ function New-RoundRect([single]$x, [single]$y, [single]$w, [single]$h, [single]$
 #   $g      the Graphics to draw on (anti-aliased)
 #   $left, $top, $size   the square the mark must stay inside
 # Replace the placeholder below (a plain ring) with the app's own mark.
+function Fill-RR($g, $color, [single]$x, [single]$y, [single]$w, [single]$h, [single]$r) {
+    $brush = [System.Drawing.SolidBrush]::new($color)
+    $g.FillPath($brush, (New-RoundRect $x $y $w $h $r))
+    $brush.Dispose()
+}
+
 function Draw-Mark($g, [single]$left, [single]$top, [single]$size) {
+    $idea = 'A'
     $white = [System.Drawing.Color]::White
-    $pen = [System.Drawing.Pen]::new($white, [single]($size * 0.14))
-    $inset = $size * 0.12
-    $g.DrawEllipse($pen, $left + $inset, $top + $inset, $size - 2 * $inset, $size - 2 * $inset)
-    $pen.Dispose()
+    $deep = [System.Drawing.Color]::FromArgb(255, 150, 48, 8)
+    $tint = [System.Drawing.Color]::FromArgb(255, 255, 209, 178)
+    $s = $size
+    switch ($idea) {
+        'A' {
+            # An app window; its title bar in a tint; a speaker with sound
+            # coming out of it, and a record dot on the corner.
+            $wx = $left; $wy = $top + 0.04 * $s; $ww = 0.96 * $s; $wh = 0.80 * $s
+            Fill-RR $g $white $wx $wy $ww $wh (0.14 * $s)
+            $g.SetClip((New-RoundRect $wx $wy $ww $wh (0.14 * $s)))
+            $b = [System.Drawing.SolidBrush]::new($tint)
+            $g.FillRectangle($b, $wx, $wy, $ww, 0.20 * $s)
+            $b.Dispose(); $g.ResetClip()
+            $b = [System.Drawing.SolidBrush]::new($deep)
+            $cx = $left + 0.25 * $s; $cy = $top + 0.55 * $s
+            $poly = @(
+                [System.Drawing.PointF]::new($cx - 0.17 * $s, $cy - 0.09 * $s),
+                [System.Drawing.PointF]::new($cx - 0.06 * $s, $cy - 0.09 * $s),
+                [System.Drawing.PointF]::new($cx + 0.10 * $s, $cy - 0.24 * $s),
+                [System.Drawing.PointF]::new($cx + 0.10 * $s, $cy + 0.24 * $s),
+                [System.Drawing.PointF]::new($cx - 0.06 * $s, $cy + 0.09 * $s),
+                [System.Drawing.PointF]::new($cx - 0.17 * $s, $cy + 0.09 * $s))
+            $g.FillPolygon($b, $poly); $b.Dispose()
+            $pen = [System.Drawing.Pen]::new($deep, [single](0.09 * $s)); $pen.StartCap = 'Round'; $pen.EndCap = 'Round'
+            $g.DrawArc($pen, $cx + 0.02 * $s, $cy - 0.13 * $s, 0.26 * $s, 0.26 * $s, -50, 100)
+            $pen.Dispose()
+            # Record dot, ringed in the tile colour so it cuts into the window.
+            $ring = [System.Drawing.SolidBrush]::new([System.Drawing.Color]::FromArgb(255, 224, 88, 24))
+            $g.FillEllipse($ring, $left + 0.58 * $s, $top + 0.54 * $s, 0.42 * $s, 0.42 * $s); $ring.Dispose()
+            $dot = [System.Drawing.SolidBrush]::new([System.Drawing.Color]::FromArgb(255, 255, 255, 255))
+            $g.FillEllipse($dot, $left + 0.64 * $s, $top + 0.60 * $s, 0.30 * $s, 0.30 * $s); $dot.Dispose()
+            $core = [System.Drawing.SolidBrush]::new($deep)
+            $g.FillEllipse($core, $left + 0.72 * $s, $top + 0.68 * $s, 0.14 * $s, 0.14 * $s); $core.Dispose()
+        }
+    }
 }
 
 # ------------------------------------------------------- Factory plumbing
