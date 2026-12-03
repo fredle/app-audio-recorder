@@ -22,7 +22,7 @@ While you record, a tray icon appears and a shortcut (Ctrl + Alt + R by default,
 
 Some sound cannot be recorded. Protected video in a browser stays silent, and the app says so rather than trying to get around it. Some apps play through a different process, which can also give silence.
 
-No account, no telemetry, nothing uploaded. Available in 14 languages.
+Free to use: each recording can run for up to 10 minutes. A one-off unlock for $7.99 removes the limit for good, with no subscription. No account, no telemetry, nothing uploaded. Available in 14 languages.
 
 ## Product features
 
@@ -43,6 +43,7 @@ No account, no telemetry, nothing uploaded. Available in 14 languages.
 - Clear message if Windows is older than 10 version 2004
 - Hint when a capture stays silent
 - Light and dark look that follows Windows
+- Free for recordings up to 10 minutes; one-off $7.99 unlock for unlimited length
 - 14 languages, following the Windows display language
 
 ## Search terms

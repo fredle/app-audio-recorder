@@ -11,13 +11,13 @@ use ed25519_dalek::{Signature, VerifyingKey};
 /// Where "Buy" sends people. While this is empty the app has no paid tier at
 /// all: the limit is off, so a build can never ship a paywall that nobody can
 /// pay. Fill in this and `PUBLIC_KEY` together when the licence server exists.
-pub const BUY_URL: &str = "";
+pub const BUY_URL: &str = "https://recorder.highbough.org/buy";
 
 /// Seconds a recording may last without a licence.
 pub const FREE_SECONDS: u64 = 10 * 60;
 
 /// Public half of the licence server's signing key (base64url, 32 bytes).
-const PUBLIC_KEY: &str = "";
+const PUBLIC_KEY: &str = "Z7HoOdcy6NbGYtsnNy7aHuwfx1y0DcDx3GfTyTNaWq4";
 
 const PREFIX: &str = "AAR1";
 
@@ -94,14 +94,25 @@ mod tests {
     }
 
     #[test]
-    fn nothing_verifies_until_a_public_key_is_embedded() {
+    fn embedded_public_key_is_well_formed() {
+        let bytes = URL_SAFE_NO_PAD.decode(PUBLIC_KEY).unwrap();
+        let bytes: [u8; 32] = bytes.as_slice().try_into().unwrap();
+        assert!(VerifyingKey::from_bytes(&bytes).is_ok());
         assert_eq!(verify("AAR1.YQ.YQ"), None);
     }
 
+    /// A key made by the server's issueKey logic (server/src/app.ts) with the
+    /// real signing key, for a dummy email: proves server and app agree.
     #[test]
-    fn limit_only_applies_when_a_paid_tier_exists() {
+    fn accepts_a_key_issued_by_the_server() {
+        let key = "AAR1.dGVzdC12ZWN0b3JAZXhhbXBsZS5jb20.nYo_Yj9jyaCj1HfgezqnnjFOXYlopKi484KGDZHdogCWdZ04gBil2-djCFvJuSImboIbozp8lgSy3bReJqcrCg";
+        assert_eq!(verify(key).as_deref(), Some("test-vector@example.com"));
+    }
+
+    #[test]
+    fn limit_applies_to_unlicensed_only() {
         assert_eq!(recording_limit(true), None);
-        let expected = if paid_tier_enabled() { Some(FREE_SECONDS) } else { None };
-        assert_eq!(recording_limit(false), expected);
+        assert!(paid_tier_enabled());
+        assert_eq!(recording_limit(false), Some(FREE_SECONDS));
     }
 }
